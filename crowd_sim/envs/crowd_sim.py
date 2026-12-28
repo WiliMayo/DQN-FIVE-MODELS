@@ -704,6 +704,8 @@ class CrowdSim(gym.Env):
             md1 = point_to_segment_dist(self.lower_center[0], -self.small_radius, self.big_radius, -self.small_radius, self.initial_robot_px, self.initial_robot_py) 
             md2 = point_to_segment_dist(self.lower_center[0], -self.big_radius, self.big_radius, -self.big_radius, self.initial_robot_px, self.initial_robot_py)
             min_distance = min(md1, md2)
+            if self.robot.policy.current_wall_distance:
+                min_distance = self.wall_distance(self.initial_robot_px, self.initial_robot_py)
             #print('Min distance: ', min_distance)
             # Short path
             s_start = (self.initial_robot_px, self.initial_robot_py)
@@ -784,6 +786,23 @@ class CrowdSim(gym.Env):
         # the history starts with copies of the first observation
         self.frames = deque([ob] * self.robot.policy.num_frames, maxlen=self.robot.policy.num_frames)
         return self.stack_observation(ob)
+
+    def wall_distance(self, px, py):
+        """
+        Distance from the robot's edge to the closest wall if it were at (px, py). Negative if it touches or crosses it.
+
+        """
+        if px >= 0 and py <= 0:
+            # straight road at the bottom
+            inner, outer = -self.small_radius - py, py + self.big_radius
+        elif px < 0 and py >= 21:
+            # straight road at the top
+            inner, outer = py - (self.big_radius + 2*self.small_radius), 2*self.big_radius + self.small_radius - py
+        else:
+            center = self.upper_center if px >= 0 else self.lower_center
+            center_dist = math.hypot(px - center[0], py - center[1])
+            inner, outer = center_dist - self.small_radius, self.big_radius - center_dist
+        return min(inner, outer) - self.robot.radius
 
     def stack_observation(self, ob, update=True):
         """
@@ -1198,6 +1217,8 @@ class CrowdSim(gym.Env):
             #posr_x, posr_y = self.robot.get_position()
             #goal_x, goal_y = nearest_point_on_segment(segment_x1, segment_y1, segment_x2, segment_y2, posr_x, posr_y)
             self.robot.step(action, m_dist)#, goal_x, goal_y)
+            if self.robot.policy.current_wall_distance:
+                self.robot.min_dist = self.wall_distance(*self.robot.get_position())
             if self.robot.get_goal_position()[0] != self.w_points[0][0] or self.robot.get_goal_position()[1] != self.w_points[0][1] and self.w_points is not None:
                 ##print('Cambio next way point')
                 self.robot.set_goal_position((self.w_points[0][0], self.w_points[0][1]))

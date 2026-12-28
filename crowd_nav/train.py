@@ -152,8 +152,9 @@ def main():
         il_policy = policy_factory[il_policy]()
         il_policy.multiagent_training = policy.multiagent_training
         il_policy.safety_space = safety_space
-        # the demonstrations must contain the same stacked observations the trained policy expects
+        # the demonstrations must contain the same observations the trained policy expects
         il_policy.num_frames = policy.num_frames
+        il_policy.current_wall_distance = policy.current_wall_distance
         robot.set_policy(il_policy)    # robot.policy: orca
         explorer.run_k_episodes(il_episodes, 'train', update_memory=True, imitation_learning=True)
         trainer.optimize_epoch(il_epochs)

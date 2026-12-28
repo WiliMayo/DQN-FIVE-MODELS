@@ -15,6 +15,8 @@ class Policy(object):
         self.time_step = None
         # number of consecutive observations the environment stacks for this policy
         self.num_frames = 1
+        # True if the distance to the wall must match the position in the state, False if it comes one step late
+        self.current_wall_distance = False
         # if agent is assumed to know the dynamics of real world
         self.env = None
 

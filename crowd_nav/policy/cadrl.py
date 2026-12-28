@@ -92,7 +92,9 @@ class CADRL(Policy):
         # configs saved before these options existed keep the old behavior
         self.correct_rotation = config.getboolean('state', 'correct_rotation', fallback=False)
         self.use_wall_distance = config.getboolean('state', 'use_wall_distance', fallback=False)
-        logging.info('State: correct_rotation=%s, use_wall_distance=%s', self.correct_rotation, self.use_wall_distance)
+        self.current_wall_distance = config.getboolean('state', 'current_wall_distance', fallback=False)
+        logging.info('State: correct_rotation=%s, use_wall_distance=%s, current_wall_distance=%s', self.correct_rotation,
+                     self.use_wall_distance, self.current_wall_distance)
 
     def set_device(self, device):
         self.device = device
@@ -123,6 +125,12 @@ class CADRL(Policy):
         self.rotations = rotations
         self.action_space = action_space
 
+    def next_wall_distance(self, state, next_px, next_py):
+        """ Without current_wall_distance, every action keeps the distance of the current state. """
+        if self.current_wall_distance:
+            return self.env.wall_distance(next_px, next_py)
+        return state.min_dist
+
     def propagate(self, state, action):
         """ propogate the state for one step. """
         if isinstance(state, ObservableState):
@@ -136,16 +144,18 @@ class CADRL(Policy):
             if self.kinematics == 'holonomic':
                 next_px = state.px + action.vx * self.time_step
                 next_py = state.py + action.vy * self.time_step
+                min_dist = self.next_wall_distance(state, next_px, next_py)
                 next_state = FullState(next_px, next_py, action.vx, action.vy, state.radius,
-                                       state.gx, state.gy, state.v_pref, state.theta, state.min_dist)
+                                       state.gx, state.gy, state.v_pref, state.theta, min_dist)
             else:
                 next_theta = state.theta + action.r
                 next_vx = action.v * np.cos(next_theta)
                 next_vy = action.v * np.sin(next_theta)
                 next_px = state.px + next_vx * self.time_step
                 next_py = state.py + next_vy * self.time_step
+                min_dist = self.next_wall_distance(state, next_px, next_py)
                 next_state = FullState(next_px, next_py, next_vx, next_vy, state.radius, state.gx, state.gy,
-                                       state.v_pref, next_theta, state.min_dist)
+                                       state.v_pref, next_theta, min_dist)
         else:
             raise ValueError('Type error')
 
