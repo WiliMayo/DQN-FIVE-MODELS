@@ -27,7 +27,7 @@ class ValueNetwork1(nn.Module):
         if self.sort_humans:
             state, _ = sort_by_distance(state)
         size = state.shape
-        self_state = get_robot_state(state, self.use_wall_distance)
+        self_state = get_robot_state(state, self.self_state_dim, self.use_wall_distance)
         # human_state = state[:, :, self.self_state_dim:]
         h0 = torch.zeros(1, size[0], self.lstm_hidden_dim, device=state.device)
         c0 = torch.zeros(1, size[0], self.lstm_hidden_dim, device=state.device)
@@ -60,7 +60,7 @@ class ValueNetwork2(nn.Module):
         if self.sort_humans:
             state, _ = sort_by_distance(state)
         size = state.shape
-        self_state = get_robot_state(state, self.use_wall_distance)
+        self_state = get_robot_state(state, self.self_state_dim, self.use_wall_distance)
 
         state = torch.reshape(state, (-1, size[2]))
         mlp1_output = self.mlp1(state)

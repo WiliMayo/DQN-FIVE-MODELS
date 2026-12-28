@@ -23,16 +23,16 @@ def mlp(input_dim, mlp_dims, last_relu=False):
     return net
 
 
-def get_robot_state(state, use_wall_distance):
+def get_robot_state(state, self_state_dim, use_wall_distance):
     """
     Extract the robot features from a rotated state of shape (batch_size, # of humans, features).
 
     Without use_wall_distance the last of the 7 features is px1 of the first human instead of the distance to the
-    wall. Models trained before the option existed need it that way.
+    wall. Models trained before the option existed need it that way. With legacy_input there are only 6 features.
     """
     if use_wall_distance:
         return torch.cat([state[:, 0, :6], state[:, 0, 13:14]], dim=1)
-    return state[:, 0, :7]
+    return state[:, 0, :self_state_dim]
 
 
 def sort_by_distance(state):
@@ -83,6 +83,7 @@ class CADRL(Policy):
         self.correct_rotation = False
         self.use_wall_distance = False
         self.sort_humans = False
+        self.legacy_input = False
 
     def configure(self, config):
         self.set_common_parameters(config)
@@ -107,6 +108,12 @@ class CADRL(Policy):
         self.current_wall_distance = config.getboolean('state', 'current_wall_distance', fallback=False)
         self.current_waypoint = config.getboolean('state', 'current_waypoint', fallback=False)
         self.sort_humans = config.getboolean('state', 'sort_humans', fallback=False)
+        # models trained before the distance to the wall was an input: 13 features per human, 6 of them of the robot
+        self.legacy_input = config.getboolean('state', 'legacy_input', fallback=False)
+        if self.legacy_input:
+            self.self_state_dim = 6
+            self.joint_state_dim = self.self_state_dim + self.human_state_dim
+            logging.info('State: legacy input, without the distance to the wall')
         logging.info('State: correct_rotation=%s, use_wall_distance=%s, current_wall_distance=%s, current_waypoint=%s, '
                      'sort_humans=%s', self.correct_rotation, self.use_wall_distance, self.current_wall_distance,
                      self.current_waypoint, self.sort_humans)
@@ -315,4 +322,6 @@ class CADRL(Policy):
         #print('Values: ', dg, v_pref, theta, radius, vx, vy, px1, py1, vx1, vy1, radius1, da, radius_sum)
         new_state = torch.cat([dg, v_pref, theta, radius, vx, vy, px1, py1, vx1, vy1, radius1, da, radius_sum, min_distance], dim=1)
         #print('After cat:', new_state)
+        if self.legacy_input:
+            new_state = new_state[:, :-1]
         return new_state

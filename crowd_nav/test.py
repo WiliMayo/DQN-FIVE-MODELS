@@ -25,6 +25,11 @@ from crowd_sim.envs.utils.robot import Robot
 from crowd_sim.envs.policy.orca import ORCA
 
 
+def has_legacy_input(weights, policy):
+    """ True if the model was trained before the distance to the wall was an input, so it has one input less. """
+    layer = 'mlp1.0.weight'
+    return layer in weights and weights[layer].shape[1] == policy.input_dim() - 1
+
 
 def main():
     parser = argparse.ArgumentParser('Parse configuration file')
@@ -79,15 +84,20 @@ def main():
     policy_config = configparser.RawConfigParser()
     policy_config.read(policy_config_file)
     policy.configure(policy_config)
+    if policy.trainable:
+        if args.model_dir is None:
+            parser.error('Trainable policy must be specified with a model weights directory')
+        weights = torch.load(model_weights, map_location=device)
+        if args.policy != 'cadrl' and has_legacy_input(weights, policy):
+            if not policy_config.has_section('state'):
+                policy_config.add_section('state')
+            policy_config.set('state', 'legacy_input', 'true')
+            policy.configure(policy_config)
+        policy.get_model().load_state_dict(weights)
     policy.query_env = not args.no_query_env
     policy.with_costmap = args.with_costmap
     logging.info('with_costmap: %s', policy.with_costmap)
     logging.info('query_env: %s', policy.query_env)
-
-    if policy.trainable:
-        if args.model_dir is None:
-            parser.error('Trainable policy must be specified with a model weights directory')
-        policy.get_model().load_state_dict(torch.load(model_weights, map_location=device))
 
     # configure environment
     env_config = configparser.RawConfigParser()

@@ -366,9 +366,12 @@ Each model folder contains:
 | `output.log` | Whole training history: every episode and validation |
 | `gifs/` | GIFs, if you generated any |
 
-**About `crowd_nav/data/` and `crowd_nav/curvepath/`:** they come from earlier environments and are kept as a record. Most
-were trained with a smaller network input and **do not load with the current code**; only `output_8_humans`,
-`output_8_humans_1` and `output_fixed_pos_dist_4000` do. Files with `(사본)` ("copy"), `(old)`, `(here)`, `(lstm)` or
+**About `crowd_nav/data/` and `crowd_nav/curvepath/`:** these SARL models come from earlier versions. Most were trained
+before the distance to the wall was a network input; `test.py` detects it and loads them anyway. Loading is not the same
+as driving well: many were trained on other tracks or with a robot of 0.1 to 0.8 m/s, too slow to finish the current
+track in time. To make a GIF with one of them, copy its folder to a name that follows the pattern of
+[Generating GIFs](#generating-gifs). To continue training one with `--resume`, add `legacy_input = true` to a `[state]`
+section in its `policy.config`. Files with `(사본)` ("copy"), `(old)`, `(here)`, `(lstm)` or
 `.old` in the name are old copies that the program does not use.
 
 ### Adding another network
@@ -382,7 +385,7 @@ Create it in `crowd_nav/policy/` inheriting from `MultiHumanRL` (`gru_rl.py` is 
 |---|---|
 | `No module named 'crowd_nav'` | Run `pip install --no-deps -e .` in the root folder, or `export PYTHONPATH=/path/to/DQN-FIVE-MODELS` |
 | `No module named 'rvo2'` | Install Python-RVO2 (see [Installation](#installation)) |
-| `size mismatch for mlp1.0.weight` | Model from an earlier version, or the wrong `--policy` |
+| `size mismatch` or `Missing key(s) in state_dict` | Wrong `--policy` for that model. With `--resume` and a model of `data/`, `legacy_input` is missing (see [Project structure](#project-structure)) |
 | `IndexError: list index out of range` with `--visualize` | The folder name does not follow the pattern (see [Generating GIFs](#generating-gifs)) |
 | `ZeroDivisionError` in `explorer.py` | `sample_episodes`, `val_size` or `test_size` is lower than 3 |
 | Changes in `configs/` do nothing | Tests read the copies in the model folder; train in a new one |

@@ -40,7 +40,7 @@ class ValueNetwork(nn.Module):
         :return:
         """
         size = state.shape
-        self_state = get_robot_state(state, self.use_wall_distance)
+        self_state = get_robot_state(state, self.self_state_dim, self.use_wall_distance)
         mlp1_output = self.mlp1(state.view((-1, size[2])))
         mlp2_output = self.mlp2(mlp1_output)
 
