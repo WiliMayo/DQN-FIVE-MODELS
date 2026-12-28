@@ -23,6 +23,18 @@ def mlp(input_dim, mlp_dims, last_relu=False):
     return net
 
 
+def get_robot_state(state, use_wall_distance):
+    """
+    Extract the robot features from a rotated state of shape (batch_size, # of humans, features).
+
+    Without use_wall_distance the last of the 7 features is px1 of the first human instead of the distance to the
+    wall. Models trained before the option existed need it that way.
+    """
+    if use_wall_distance:
+        return torch.cat([state[:, 0, :6], state[:, 0, 13:14]], dim=1)
+    return state[:, 0, :7]
+
+
 class ValueNetwork(nn.Module):
     def __init__(self, input_dim, mlp_dims):
         super(ValueNetwork, self).__init__()
@@ -57,6 +69,8 @@ class CADRL(Policy):
         self.self_state_dim = 7 # before it was 6
         self.human_state_dim = 7
         self.joint_state_dim = self.self_state_dim + self.human_state_dim
+        self.correct_rotation = False
+        self.use_wall_distance = False
 
     def configure(self, config):
         self.set_common_parameters(config)
@@ -75,6 +89,10 @@ class CADRL(Policy):
         self.cell_num = config.getint('om', 'cell_num')
         self.cell_size = config.getfloat('om', 'cell_size')
         self.om_channel_size = config.getint('om', 'om_channel_size')
+        # configs saved before these options existed keep the old behavior
+        self.correct_rotation = config.getboolean('state', 'correct_rotation', fallback=False)
+        self.use_wall_distance = config.getboolean('state', 'use_wall_distance', fallback=False)
+        logging.info('State: correct_rotation=%s, use_wall_distance=%s', self.correct_rotation, self.use_wall_distance)
 
     def set_device(self, device):
         self.device = device
@@ -233,23 +251,29 @@ class CADRL(Policy):
         #print(dy)
         rot = torch.atan2(state[:, 6] - state[:, 1], state[:, 5] - state[:, 0])
         #print(rot)
+        # rotating by -rot aligns the x axis with the goal; the original formula rotates by +rot
+        sin = torch.sin(rot) if self.correct_rotation else -torch.sin(rot)
+        cos = torch.cos(rot)
         dg = torch.norm(torch.cat([dx, dy], dim=1), 2, dim=1, keepdim=True)
 
         v_pref = state[:, 7].reshape((batch, -1))
-        vx = (state[:, 2] * torch.cos(rot) - state[:, 3] * torch.sin(rot)).reshape((batch, -1))
-        vy = (state[:, 3] * torch.cos(rot) + state[:, 2] * torch.sin(rot)).reshape((batch, -1))
+        vx = (state[:, 2] * cos + state[:, 3] * sin).reshape((batch, -1))
+        vy = (state[:, 3] * cos - state[:, 2] * sin).reshape((batch, -1))
 
         radius = state[:, 4].reshape((batch, -1))
         if self.kinematics == 'unicycle':
             theta = (state[:, 8] - rot).reshape((batch, -1))
+            if self.correct_rotation:
+                # wrap to (-pi, pi], so that the same heading always has the same value
+                theta = torch.atan2(torch.sin(theta), torch.cos(theta))
         else:
             # set theta to be zero since it's not used
             theta = torch.zeros_like(v_pref)
-        vx1 = (state[:, 12] * torch.cos(rot) - state[:, 13] * torch.sin(rot)).reshape((batch, -1))
-        vy1 = (state[:, 13] * torch.cos(rot) + state[:, 12] * torch.sin(rot)).reshape((batch, -1))
-        px1 = (state[:, 10] - state[:, 0]) * torch.cos(rot) - (state[:, 11] - state[:, 1]) * torch.sin(rot)
+        vx1 = (state[:, 12] * cos + state[:, 13] * sin).reshape((batch, -1))
+        vy1 = (state[:, 13] * cos - state[:, 12] * sin).reshape((batch, -1))
+        px1 = (state[:, 10] - state[:, 0]) * cos + (state[:, 11] - state[:, 1]) * sin
         px1 = px1.reshape((batch, -1))
-        py1 = (state[:, 11] - state[:, 1]) * torch.cos(rot) + (state[:, 10] - state[:, 0]) * torch.sin(rot)
+        py1 = (state[:, 11] - state[:, 1]) * cos - (state[:, 10] - state[:, 0]) * sin
         py1 = py1.reshape((batch, -1))
         radius1 = state[:, 14].reshape((batch, -1))
         min_distance = state[:, 9].reshape((batch, -1))

@@ -2,14 +2,15 @@ import torch
 import torch.nn as nn
 import numpy as np
 import logging
-from crowd_nav.policy.cadrl import mlp
+from crowd_nav.policy.cadrl import mlp, get_robot_state
 from crowd_nav.policy.multi_human_rl import MultiHumanRL
 
 
 class ValueNetwork1(nn.Module):
-    def __init__(self, input_dim, self_state_dim, mlp_dims, lstm_hidden_dim):
+    def __init__(self, input_dim, self_state_dim, mlp_dims, lstm_hidden_dim, use_wall_distance=False):
         super().__init__()
         self.self_state_dim = self_state_dim
+        self.use_wall_distance = use_wall_distance
         self.lstm_hidden_dim = lstm_hidden_dim
         self.mlp = mlp(self_state_dim + lstm_hidden_dim, mlp_dims)
         self.lstm = nn.LSTM(input_dim, lstm_hidden_dim, batch_first=True)
@@ -22,7 +23,7 @@ class ValueNetwork1(nn.Module):
         :return:
         """
         size = state.shape
-        self_state = state[:, 0, :self.self_state_dim]
+        self_state = get_robot_state(state, self.use_wall_distance)
         # human_state = state[:, :, self.self_state_dim:]
         h0 = torch.zeros(1, size[0], self.lstm_hidden_dim, device=state.device)
         c0 = torch.zeros(1, size[0], self.lstm_hidden_dim, device=state.device)
@@ -34,9 +35,10 @@ class ValueNetwork1(nn.Module):
 
 
 class ValueNetwork2(nn.Module):
-    def __init__(self, input_dim, self_state_dim, mlp1_dims, mlp_dims, lstm_hidden_dim):
+    def __init__(self, input_dim, self_state_dim, mlp1_dims, mlp_dims, lstm_hidden_dim, use_wall_distance=False):
         super().__init__()
         self.self_state_dim = self_state_dim
+        self.use_wall_distance = use_wall_distance
         self.lstm_hidden_dim = lstm_hidden_dim
         self.mlp1 = mlp(input_dim, mlp1_dims)
         self.mlp = mlp(self_state_dim + lstm_hidden_dim, mlp_dims)
@@ -50,7 +52,7 @@ class ValueNetwork2(nn.Module):
         :return:
         """
         size = state.shape
-        self_state = state[:, 0, :self.self_state_dim]
+        self_state = get_robot_state(state, self.use_wall_distance)
 
         state = torch.reshape(state, (-1, size[2]))
         mlp1_output = self.mlp1(state)
@@ -80,9 +82,11 @@ class LstmRL(MultiHumanRL):
         with_interaction_module = config.getboolean('lstm_rl', 'with_interaction_module')
         if with_interaction_module:
             mlp1_dims = [int(x) for x in config.get('lstm_rl', 'mlp1_dims').split(', ')]
-            self.model = ValueNetwork2(self.input_dim(), self.self_state_dim, mlp1_dims, mlp_dims, global_state_dim)
+            self.model = ValueNetwork2(self.input_dim(), self.self_state_dim, mlp1_dims, mlp_dims, global_state_dim,
+                                       self.use_wall_distance)
         else:
-            self.model = ValueNetwork1(self.input_dim(), self.self_state_dim, mlp_dims, global_state_dim)
+            self.model = ValueNetwork1(self.input_dim(), self.self_state_dim, mlp_dims, global_state_dim,
+                                       self.use_wall_distance)
         self.multiagent_training = config.getboolean('lstm_rl', 'multiagent_training')
         logging.info('Policy: {}LSTM-RL {} pairwise interaction module'.format(
             'OM-' if self.with_om else '', 'w/' if with_interaction_module else 'w/o'))
