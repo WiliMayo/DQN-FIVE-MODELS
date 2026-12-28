@@ -17,6 +17,8 @@ class Policy(object):
         self.num_frames = 1
         # True if the distance to the wall must match the position in the state, False if it comes one step late
         self.current_wall_distance = False
+        # True if the lookahead must use the way point that the environment will use in the next step
+        self.current_waypoint = False
         # if agent is assumed to know the dynamics of real world
         self.env = None
 

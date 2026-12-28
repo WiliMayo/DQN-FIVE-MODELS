@@ -74,6 +74,10 @@ class CrowdSim(gym.Env):
         self.attention_weights = None
         # last observations, for policies with num_frames > 1
         self.frames = None
+        # results that do not change between calls: (inputs, result)
+        self.path_cache = None
+        self.goal_limits_cache = None
+        self.human_actions_cache = None
         # for block_area
         self.block_area1 = None
         self.block_area2 = None
@@ -513,17 +517,25 @@ class CrowdSim(gym.Env):
         
         human_gy = -cent_dist
         
-        x = sp.Symbol('x')
-        eq = (((self.small_radius**2)*x**2/(x**2+(human_gy**2)))**(1.0/2) - x)**2 + ((human_gy/x)*((self.small_radius**2)*x**2/(x**2+(human_gy**2)))**(1.0/2) - human_gy)**2 - (self.robot.radius)**2
-        human_gx_min = max(sp.solve(eq, x))
-        
-        eq = (((self.big_radius**2)*x**2/(x**2+(human_gy**2)))**(1.0/2) - x)**2 + ((human_gy/x)*((self.big_radius**2)*x**2/(x**2+(human_gy**2)))**(1.0/2) - human_gy)**2 - (self.robot.radius)**2
-        human_gx_max = min(sp.solve(eq, x))
-        
+        human_gx_min, human_gx_max = self.human_goal_limits(human_gy)
+
         human.set(px, py, -float(random.uniform(human_gx_min, human_gx_max)), human_gy, 0, 0, 0)
         #print(human.get_goal_position())
         return human        # jump out of 'while' loop
         
+
+    def human_goal_limits(self, human_gy):
+        """ Range of the first x goal of the humans. Solving it is slow and the inputs never change in a run. """
+        key = (self.small_radius, self.big_radius, self.robot.radius, human_gy)
+        if self.goal_limits_cache is None or self.goal_limits_cache[0] != key:
+            x = sp.Symbol('x')
+            eq = (((self.small_radius**2)*x**2/(x**2+(human_gy**2)))**(1.0/2) - x)**2 + ((human_gy/x)*((self.small_radius**2)*x**2/(x**2+(human_gy**2)))**(1.0/2) - human_gy)**2 - (self.robot.radius)**2
+            human_gx_min = max(sp.solve(eq, x))
+
+            eq = (((self.big_radius**2)*x**2/(x**2+(human_gy**2)))**(1.0/2) - x)**2 + ((human_gy/x)*((self.big_radius**2)*x**2/(x**2+(human_gy**2)))**(1.0/2) - human_gy)**2 - (self.robot.radius)**2
+            human_gx_max = min(sp.solve(eq, x))
+            self.goal_limits_cache = (key, (human_gx_min, human_gx_max))
+        return self.goal_limits_cache[1]
 
     def generate_square_crossing_human(self):
         human = Human(self.config, 'humans')
@@ -712,8 +724,7 @@ class CrowdSim(gym.Env):
             ##print('Robot start position: ', s_start)
             s_goal = (self.robot_gx, self.robot_gy)
 
-            astar = AStar(s_start, s_goal, "euclidean")
-            self.short_path, visited = astar.searching()
+            self.short_path = self.shortest_path(s_start, s_goal)
             self.number_of_steps = 40 # 1 Means that the only existing way point is the goal
             step_len = len(self.short_path)//self.number_of_steps
             self.w_points = []
@@ -787,6 +798,50 @@ class CrowdSim(gym.Env):
         self.frames = deque([ob] * self.robot.policy.num_frames, maxlen=self.robot.policy.num_frames)
         return self.stack_observation(ob)
 
+    def shortest_path(self, start, goal):
+        """ A* path. It is only searched again when the start or the goal change. """
+        key = (start, goal)
+        if self.path_cache is None or self.path_cache[0] != key:
+            path, _ = AStar(start, goal, "euclidean").searching()
+            self.path_cache = (key, path)
+        return self.path_cache[1]
+
+    def get_human_actions(self):
+        """
+        Actions of the humans in the current state. They do not depend on the action of the robot, so the lookahead
+        computes them once per step instead of once per robot action.
+
+        """
+        robot_state = tuple(self.robot.get_observable_state()) if self.robot.visible else None
+        key = (tuple(self.humans), tuple(tuple(human.get_full_state()) for human in self.humans), robot_state)
+        if self.human_actions_cache is None or self.human_actions_cache[0] != key:
+            human_actions = []
+            for human in self.humans:
+                # observation for humans is always coordinates
+                ob = [other_human.get_observable_state() for other_human in self.humans if other_human != human]
+                if self.robot.visible:
+                    ob += [self.robot.get_observable_state()]
+                human_actions.append(human.act(ob))
+            self.human_actions_cache = (key, human_actions)
+        return self.human_actions_cache[1]
+
+    def next_waypoints(self):
+        """
+        Way points left and direction of the robot after dropping the way points that are already close enough.
+        It depends on the current position, not on the next action, and does not modify the environment.
+
+        """
+        w_points, direction = self.w_points, self.robot_direction
+        position = self.robot.get_position()
+        # v_pref*time_step is the max distance the robot can move in one step, robot.radius takes into account its
+        # farthest point and 1.2 is a clearance
+        reach = self.robot.v_pref*self.time_step + self.robot.radius + 1.2
+        for axis, name in enumerate(['h', 'v']):
+            if direction == name and abs(position[axis] - w_points[0][axis]) < reach:
+                w_points = w_points[1:] if len(w_points) >= 2 else w_points[:]
+                direction = get_agent_direction(np.array(w_points[0]), np.array(position))
+        return w_points, direction
+
     def wall_distance(self, px, py):
         """
         Distance from the robot's edge to the closest wall if it were at (px, py). Negative if it touches or crosses it.
@@ -819,20 +874,21 @@ class CrowdSim(gym.Env):
         #print('One step look ahead called')
         if len(self.w_points) != self.curr_wp:
             print('Length of w_points:', len(self.w_points))#
-        return self.step(action, update=False)
+        if not self.robot.policy.current_waypoint:
+            return self.step(action, update=False)
+        # score the action with the way point that step() will use, then leave everything as it was
+        w_points, direction = self.w_points, self.robot_direction
+        try:
+            return self.step(action, update=False)
+        finally:
+            self.w_points, self.robot_direction = w_points, direction
 
     def step(self, action, update=True):
         """
         Compute actions for all agents, detect collision, update environment and return (ob, reward, done, info)
 
         """
-        human_actions = []
-        for human in self.humans:
-            # observation for humans is always coordinates
-            ob = [other_human.get_observable_state() for other_human in self.humans if other_human != human]
-            if self.robot.visible:
-                ob += [self.robot.get_observable_state()]
-            human_actions.append(human.act(ob))
+        human_actions = self.get_human_actions()
     
         # collision detection
         dmin = float('inf')
@@ -997,22 +1053,14 @@ class CrowdSim(gym.Env):
         self.curr_wp = len(self.w_points)
         ##print('Robot Direction {}'.format(self.robot_direction))
         #self.gif_w_points.append(self.w_points)
+        if not update and self.robot.policy.current_waypoint:
+            self.w_points, self.robot_direction = self.next_waypoints()
+
         if len(self.w_points) >= 1 and update:
             self.dist_orient_wp.append((self.robot_direction, abs(self.robot.get_position()[0] - self.w_points[0][0]) if self.robot_direction == 'h' else abs(self.robot.get_position()[1] - self.w_points[0][1])))
             
-            if self.robot_direction == 'h':
-                if abs(self.robot.get_position()[0] - self.w_points[0][0]) < self.robot.v_pref*self.time_step + self.robot.radius + 1.2: 
-                    # v_pref*time_step is the max distance a robot can reach a sub goal (way point) in one step, + robot.radius takes into account the farest point of the robot and +1.5 is a clearance 
-                    ##print('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
-                    self.w_points = self.w_points[1:] if len(self.w_points) >= 2 else self.w_points[:]
-                    self.robot_direction = get_agent_direction(np.array(self.w_points[0]), np.array(self.robot.get_position())) 
-            
-            if self.robot_direction == 'v':
-                if abs(self.robot.get_position()[1] - self.w_points[0][1]) < self.robot.v_pref*self.time_step + self.robot.radius + 1.2:
-                    ##print('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')
-                    self.w_points = self.w_points[1:] if len(self.w_points) >= 2 else self.w_points[:]
-                    self.robot_direction = get_agent_direction(np.array(self.w_points[0]), np.array(self.robot.get_position()))
-            
+            self.w_points, self.robot_direction = self.next_waypoints()
+
             self.gif_w_points.append(self.w_points)
             self.rob_wp_vectors.append((self.robot.get_position(), self.w_points[0]))
             

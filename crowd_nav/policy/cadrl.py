@@ -105,9 +105,11 @@ class CADRL(Policy):
         self.correct_rotation = config.getboolean('state', 'correct_rotation', fallback=False)
         self.use_wall_distance = config.getboolean('state', 'use_wall_distance', fallback=False)
         self.current_wall_distance = config.getboolean('state', 'current_wall_distance', fallback=False)
+        self.current_waypoint = config.getboolean('state', 'current_waypoint', fallback=False)
         self.sort_humans = config.getboolean('state', 'sort_humans', fallback=False)
-        logging.info('State: correct_rotation=%s, use_wall_distance=%s, current_wall_distance=%s, sort_humans=%s',
-                     self.correct_rotation, self.use_wall_distance, self.current_wall_distance, self.sort_humans)
+        logging.info('State: correct_rotation=%s, use_wall_distance=%s, current_wall_distance=%s, current_waypoint=%s, '
+                     'sort_humans=%s', self.correct_rotation, self.use_wall_distance, self.current_wall_distance,
+                     self.current_waypoint, self.sort_humans)
 
     def set_device(self, device):
         self.device = device
@@ -144,6 +146,12 @@ class CADRL(Policy):
             return self.env.wall_distance(next_px, next_py)
         return state.min_dist
 
+    def next_goal(self, state):
+        """ Without current_waypoint, the next state keeps the way point of the current one. """
+        if self.current_waypoint:
+            return self.env.next_waypoints()[0][0]
+        return state.gx, state.gy
+
     def propagate(self, state, action):
         """ propogate the state for one step. """
         if isinstance(state, ObservableState):
@@ -154,12 +162,13 @@ class CADRL(Policy):
         elif isinstance(state, FullState):
             # propagate state of current agent
             # perform action without rotation
+            gx, gy = self.next_goal(state)
             if self.kinematics == 'holonomic':
                 next_px = state.px + action.vx * self.time_step
                 next_py = state.py + action.vy * self.time_step
                 min_dist = self.next_wall_distance(state, next_px, next_py)
                 next_state = FullState(next_px, next_py, action.vx, action.vy, state.radius,
-                                       state.gx, state.gy, state.v_pref, state.theta, min_dist)
+                                       gx, gy, state.v_pref, state.theta, min_dist)
             else:
                 next_theta = state.theta + action.r
                 next_vx = action.v * np.cos(next_theta)
@@ -167,7 +176,7 @@ class CADRL(Policy):
                 next_px = state.px + next_vx * self.time_step
                 next_py = state.py + next_vy * self.time_step
                 min_dist = self.next_wall_distance(state, next_px, next_py)
-                next_state = FullState(next_px, next_py, next_vx, next_vy, state.radius, state.gx, state.gy,
+                next_state = FullState(next_px, next_py, next_vx, next_vy, state.radius, gx, gy,
                                        state.v_pref, next_theta, min_dist)
         else:
             raise ValueError('Type error')
