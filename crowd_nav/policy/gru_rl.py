@@ -16,14 +16,15 @@ Input: rotated state with 14 features per human (see CADRL.rotate):
 import logging
 import torch
 import torch.nn as nn
-from crowd_nav.policy.cadrl import mlp
+from crowd_nav.policy.cadrl import mlp, sort_by_distance
 from crowd_nav.policy.multi_human_rl import MultiHumanRL
 
 
 class ValueNetwork(nn.Module):
     def __init__(self, self_state_dim, human_state_dim, hidden_size, mlp1_dims, mlp2_dims, mlp3_dims,
-                 attention_dims):
+                 attention_dims, sort_humans=False):
         super().__init__()
+        self.sort_humans = sort_humans
         self.embed_dim = 2 * hidden_size  # output size of a bidirectional GRU
         self.gru_human = nn.GRU(human_state_dim, hidden_size, bidirectional=True, batch_first=True)
         self.gru_robot = nn.GRU(self_state_dim, hidden_size, bidirectional=True, batch_first=True)
@@ -38,6 +39,8 @@ class ValueNetwork(nn.Module):
         :param state: tensor of shape (batch_size, # of humans, 14)
         :return: tensor of shape (batch_size, 1)
         """
+        if self.sort_humans:
+            state, order = sort_by_distance(state)
         human_num = state.shape[1]
         human_state = state[:, :, 6:13]
         robot_state = torch.cat([state[:, :1, :6], state[:, :1, 13:]], dim=2)
@@ -56,7 +59,11 @@ class ValueNetwork(nn.Module):
         global_state = mlp1_output.mean(dim=1, keepdim=True).expand(-1, human_num, -1)
         scores = self.attention(torch.cat([mlp1_output, global_state], dim=2))
         weights = torch.softmax(scores, dim=1)              # (batch, humans, 1)
-        self.attention_weights = weights[0, :, 0].data.cpu().numpy()
+        attention_weights = weights[0, :, 0].detach()
+        if self.sort_humans:
+            # back to the original order of the humans
+            attention_weights = torch.zeros_like(attention_weights).scatter(0, order[0], attention_weights)
+        self.attention_weights = attention_weights.cpu().numpy()
 
         weighted_feature = torch.sum(weights * features, dim=1)
         return self.mlp3(torch.cat([robot_embedding.squeeze(1), weighted_feature], dim=1))
@@ -78,7 +85,7 @@ class GRURL(MultiHumanRL):
         if self.with_om:
             raise NotImplementedError('GRU-RL does not support occupancy maps')
         self.model = ValueNetwork(self.self_state_dim, self.human_state_dim, hidden_size, mlp1_dims, mlp2_dims,
-                                  mlp3_dims, attention_dims)
+                                  mlp3_dims, attention_dims, self.sort_humans)
         self.multiagent_training = config.getboolean('gru', 'multiagent_training')
         logging.info('Policy: GRU-RL, hidden size %d', hidden_size)
 

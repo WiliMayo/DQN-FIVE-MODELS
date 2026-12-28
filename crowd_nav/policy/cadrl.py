@@ -35,6 +35,17 @@ def get_robot_state(state, use_wall_distance):
     return state[:, 0, :7]
 
 
+def sort_by_distance(state):
+    """
+    Sort the humans of a rotated state from the farthest to the closest one.
+
+    :param state: tensor of shape (batch_size, # of humans, features)
+    :return: sorted state and the original index of each human, of shape (batch_size, # of humans)
+    """
+    order = torch.argsort(state[:, :, 11], dim=1, descending=True)
+    return torch.gather(state, 1, order.unsqueeze(2).expand_as(state)), order
+
+
 class ValueNetwork(nn.Module):
     def __init__(self, input_dim, mlp_dims):
         super(ValueNetwork, self).__init__()
@@ -71,6 +82,7 @@ class CADRL(Policy):
         self.joint_state_dim = self.self_state_dim + self.human_state_dim
         self.correct_rotation = False
         self.use_wall_distance = False
+        self.sort_humans = False
 
     def configure(self, config):
         self.set_common_parameters(config)
@@ -93,8 +105,9 @@ class CADRL(Policy):
         self.correct_rotation = config.getboolean('state', 'correct_rotation', fallback=False)
         self.use_wall_distance = config.getboolean('state', 'use_wall_distance', fallback=False)
         self.current_wall_distance = config.getboolean('state', 'current_wall_distance', fallback=False)
-        logging.info('State: correct_rotation=%s, use_wall_distance=%s, current_wall_distance=%s', self.correct_rotation,
-                     self.use_wall_distance, self.current_wall_distance)
+        self.sort_humans = config.getboolean('state', 'sort_humans', fallback=False)
+        logging.info('State: correct_rotation=%s, use_wall_distance=%s, current_wall_distance=%s, sort_humans=%s',
+                     self.correct_rotation, self.use_wall_distance, self.current_wall_distance, self.sort_humans)
 
     def set_device(self, device):
         self.device = device
