@@ -45,6 +45,9 @@ def main():
     parser.add_argument('--square_static', default=False, action='store_true')
     parser.add_argument('--video_file', type=str, default=None)
     parser.add_argument('--with_costmap', default=False)
+    parser.add_argument('--no_query_env', default=False, action='store_true',
+                        help="choose actions with the policy's own reward and constant-velocity humans, "
+                             "instead of the environment reward used in training")
     args = parser.parse_args()
 
     if args.model_dir is not None:
@@ -75,7 +78,7 @@ def main():
     policy_config = configparser.RawConfigParser()
     policy_config.read(policy_config_file)
     policy.configure(policy_config)
-    policy.query_env = False
+    policy.query_env = not args.no_query_env
     policy.with_costmap = args.with_costmap
     logging.info('with_costmap: %s', policy.with_costmap)
     logging.info('query_env: %s', policy.query_env)
