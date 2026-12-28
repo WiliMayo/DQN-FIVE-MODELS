@@ -57,8 +57,8 @@ def main():
             val_episode.append(int(r[0]))
             val_sr.append(float(r[1]))
             val_cr.append(float(r[2]))
-            val_time.append(float(r[3]))
-            val_reward.append(float(r[4]))
+            val_time.append(float(r[5]))
+            val_reward.append(float(r[8]))
         print(val_time)
         #train_pattern = r"TRAIN in episode (?P<episode>\d+) has success rate: (?P<sr>[0-1].\d+), " \
         #                r"collision rate: (?P<cr>[0-1].\d+), nav time: (?P<time>\d+.\d+), " \
@@ -77,8 +77,8 @@ def main():
             train_episode.append(int(r[0]))
             train_sr.append(float(r[1]))
             train_cr.append(float(r[2]))
-            train_time.append(float(r[3]))
-            train_reward.append(float(r[4]))
+            train_time.append(float(r[5]))
+            train_reward.append(float(r[8]))
             #print(r)
             #break
         train_episode = train_episode[:max_episodes]
@@ -127,7 +127,7 @@ def main():
             ax2.set_ylabel('Time to reach the goal(s)')
             ax2.set_title("")
             plt.grid(True)
-            plt.ylim([5, 60]) #5,45
+            plt.ylim([0, 70])
 
         # plot cr
         if args.plot_cr:
@@ -154,17 +154,16 @@ def main():
                 _, ax4 = plt.subplots()
             if args.plot_train:
                 ax4.plot(range(len(train_reward_smooth)), train_reward_smooth)
-                #ax4_legends.append(models[i])
+                ax4_legends.append(models[i])
             if args.plot_val:
                 ax4.plot(val_episode, val_reward)
-                #ax4_legends.append(models[i])
+                ax4_legends.append(models[i])
 
             ax4.legend(ax4_legends)
             ax4.set_xlabel('Number of episodes')
-            ax4.set_ylabel('Time to reach the goal(s)')
+            ax4.set_ylabel('Total reward')
             ax4.set_title('')
             plt.grid(True)
-            plt.ylim([5, 60]) 
 
     plt.show()
 
