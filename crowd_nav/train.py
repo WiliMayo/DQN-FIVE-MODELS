@@ -120,7 +120,12 @@ def main():
     memory = ReplayMemory(capacity)
     model = policy.get_model()
     batch_size = train_config.getint('trainer', 'batch_size')
-    trainer = Trainer(model, memory, device, batch_size)
+    trainer = Trainer(model, memory, device, batch_size,
+                      optimizer=train_config.get('trainer', 'optimizer', fallback='sgd'),
+                      weight_decay=train_config.getfloat('trainer', 'weight_decay', fallback=0),
+                      lr_step_size=train_config.getint('trainer', 'lr_step_size', fallback=0),
+                      lr_gamma=train_config.getfloat('trainer', 'lr_gamma', fallback=1),
+                      max_grad_norm=train_config.getfloat('trainer', 'max_grad_norm', fallback=0))
     explorer = Explorer(env, robot, device, memory, policy.gamma, target_policy=policy)  # target policy: sarl
 
     # imitation learning
@@ -147,6 +152,8 @@ def main():
         il_policy = policy_factory[il_policy]()
         il_policy.multiagent_training = policy.multiagent_training
         il_policy.safety_space = safety_space
+        # the demonstrations must contain the same stacked observations the trained policy expects
+        il_policy.num_frames = policy.num_frames
         robot.set_policy(il_policy)    # robot.policy: orca
         explorer.run_k_episodes(il_episodes, 'train', update_memory=True, imitation_learning=True)
         trainer.optimize_epoch(il_epochs)

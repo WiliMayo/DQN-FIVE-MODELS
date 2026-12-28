@@ -94,16 +94,18 @@ class ORCA(Policy):
         :return:
         """
         self_state = state.self_state
+        # with stacked observations, only the newest frame holds the current humans
+        human_states = state.human_states[-(len(state.human_states) // self.num_frames):]
         #print(self_state)
         params = self.neighbor_dist, self.max_neighbors, self.time_horizon, self.time_horizon_obst
-        if self.sim is not None and self.sim.getNumAgents() != len(state.human_states) + 1:
+        if self.sim is not None and self.sim.getNumAgents() != len(human_states) + 1:
             del self.sim
             self.sim = None
         if self.sim is None:
             self.sim = rvo2.PyRVOSimulator(self.time_step, params[0],params[1],params[2],params[3], self.radius, self.max_speed)
             self.sim.addAgent(self_state.position, params[0],params[1],params[2],params[3], self_state.radius + 0.01 + self.safety_space,
                               self_state.v_pref, self_state.velocity)
-            for human_state in state.human_states:
+            for human_state in human_states:
                 self.sim.addAgent(human_state.position, params[0],params[1],params[2],params[3], human_state.radius + 0.01 + self.safety_space,
                                   self.max_speed, human_state.velocity)
 
@@ -249,7 +251,7 @@ class ORCA(Policy):
         else:
             self.sim.setAgentPosition(0, self_state.position)
             self.sim.setAgentVelocity(0, self_state.velocity)
-            for i, human_state in enumerate(state.human_states):
+            for i, human_state in enumerate(human_states):
                 self.sim.setAgentPosition(i + 1, human_state.position)
                 self.sim.setAgentVelocity(i + 1, human_state.velocity)
 
@@ -270,7 +272,7 @@ class ORCA(Policy):
         # pref_vel += perturb_vel
 
         self.sim.setAgentPrefVelocity(0, tuple(pref_vel))
-        for i, human_state in enumerate(state.human_states):
+        for i, human_state in enumerate(human_states):
             # unknown goal position of other humans
             self.sim.setAgentPrefVelocity(i + 1, (0, 0))
 

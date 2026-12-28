@@ -3,6 +3,7 @@
 
 from __future__ import absolute_import
 import logging
+from collections import deque
 import gym
 import matplotlib.lines as mlines
 import numpy as np
@@ -71,6 +72,8 @@ class CrowdSim(gym.Env):
         self.states = None
         self.action_values = None
         self.attention_weights = None
+        # last observations, for policies with num_frames > 1
+        self.frames = None
         # for block_area
         self.block_area1 = None
         self.block_area2 = None
@@ -778,7 +781,20 @@ class CrowdSim(gym.Env):
         elif self.robot.sensor == 'RGB':
             raise NotImplementedError
 
-        return ob
+        # the history starts with copies of the first observation
+        self.frames = deque([ob] * self.robot.policy.num_frames, maxlen=self.robot.policy.num_frames)
+        return self.stack_observation(ob)
+
+    def stack_observation(self, ob, update=True):
+        """
+        Append the observation to the last ones, from oldest to newest, and return them as one list.
+        With update=False the history is not modified, so lookahead never leaks into it.
+
+        """
+        frames = list(self.frames)[1:] + [ob]
+        if update:
+            self.frames.append(ob)
+        return [human_state for frame in frames for human_state in frame]
 
     def onestep_lookahead(self, action):
         #print('One step look ahead called')
@@ -1297,6 +1313,8 @@ class CrowdSim(gym.Env):
                 ob = [human.get_next_observable_state(action) for human, action in zip(self.humans, human_actions)]
             elif self.robot.sensor == 'RGB':
                 raise NotImplementedError
+
+        ob = self.stack_observation(ob, update)
 
         return ob, reward, done, info, reward_values, left_path, position, is_stopped
 

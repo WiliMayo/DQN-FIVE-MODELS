@@ -7,9 +7,14 @@ from torch.utils.data import DataLoader
 
 
 class Trainer(object):
-    def  __init__(self, model, memory, device, batch_size):
+    def  __init__(self, model, memory, device, batch_size, optimizer='sgd', weight_decay=0, lr_step_size=0, lr_gamma=1,
+                  max_grad_norm=0):
         """
         Train the trainable model of a policy
+
+        :param optimizer: 'sgd' (momentum 0.9) or 'adamw'
+        :param lr_step_size: multiply the learning rate by lr_gamma every this many RL episodes (0 = never)
+        :param max_grad_norm: clip the gradient to this norm (0 = no clipping)
         """
         self.model = model
         self.device = device
@@ -18,10 +23,28 @@ class Trainer(object):
         self.data_loader = None
         self.batch_size = batch_size
         self.optimizer = None
+        self.scheduler = None
+        self.optimizer_name = optimizer
+        self.weight_decay = weight_decay
+        self.lr_step_size = lr_step_size
+        self.lr_gamma = lr_gamma
+        self.max_grad_norm = max_grad_norm
 
     def set_learning_rate(self, learning_rate):
         logging.info('Current learning rate: %f', learning_rate)
-        self.optimizer = optim.SGD(self.model.parameters(), lr=learning_rate, momentum=0.9)
+        if self.optimizer_name == 'sgd':
+            self.optimizer = optim.SGD(self.model.parameters(), lr=learning_rate, momentum=0.9,
+                                       weight_decay=self.weight_decay)
+        elif self.optimizer_name == 'adamw':
+            self.optimizer = optim.AdamW(self.model.parameters(), lr=learning_rate, weight_decay=self.weight_decay)
+        else:
+            raise ValueError('Unknown optimizer: {}'.format(self.optimizer_name))
+        if self.lr_step_size > 0:
+            self.scheduler = optim.lr_scheduler.StepLR(self.optimizer, self.lr_step_size, self.lr_gamma)
+
+    def clip_gradient(self):
+        if self.max_grad_norm > 0:
+            nn.utils.clip_grad_norm_(self.model.parameters(), self.max_grad_norm)
 
     def optimize_epoch(self, num_epochs):
         #print('MEMORY')
@@ -45,6 +68,7 @@ class Trainer(object):
                 outputs = self.model(inputs)  # forward function in SARL: input state, output value
                 loss = self.criterion(outputs, values)
                 loss.backward()
+                self.clip_gradient()
                 self.optimizer.step()
                 epoch_loss += loss.data.item()
             
@@ -70,8 +94,12 @@ class Trainer(object):
             outputs = self.model(inputs)
             loss = self.criterion(outputs, values)
             loss.backward()
+            self.clip_gradient()
             self.optimizer.step()
             losses += loss.data.item()
+
+        if self.scheduler is not None:
+            self.scheduler.step()
 
         average_loss = losses / num_batches
         logging.debug('Average loss : %.2E', average_loss)

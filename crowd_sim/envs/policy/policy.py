@@ -13,6 +13,8 @@ class Policy(object):
         self.device = None
         self.last_state = None
         self.time_step = None
+        # number of consecutive observations the environment stacks for this policy
+        self.num_frames = 1
         # if agent is assumed to know the dynamics of real world
         self.env = None
 

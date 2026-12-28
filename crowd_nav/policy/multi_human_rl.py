@@ -77,8 +77,7 @@ class MultiHumanRL(CADRL):
                 if self.query_env:
                     next_human_states, reward, done, info, _, _, _, _ = self.env.onestep_lookahead(action)
                 else:
-                    next_human_states = [self.propagate(human_state, ActionXY(human_state.vx, human_state.vy))
-                                       for human_state in state.human_states]
+                    next_human_states = self.propagate_humans(state.human_states)
                     reward = self.compute_reward(next_self_state, next_human_states)
                 batch_next_states = torch.cat([torch.Tensor([next_self_state + next_human_state]).to(self.device)
                                                    for next_human_state in next_human_states], dim=0)
@@ -106,6 +105,10 @@ class MultiHumanRL(CADRL):
             self.last_state = self.transform(state)
 
         return max_action
+
+    def propagate_humans(self, human_states):
+        """ Predict the next observation assuming that humans keep their velocity. """
+        return [self.propagate(human_state, ActionXY(human_state.vx, human_state.vy)) for human_state in human_states]
 
     def compute_reward(self, nav, humans):
         # collision detection

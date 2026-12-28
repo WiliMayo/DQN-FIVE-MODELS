@@ -20,6 +20,7 @@ class Explorer(object):
 
     def update_target_model(self, target_model):
         self.target_model = copy.deepcopy(target_model)
+        self.target_model.eval()
 
     # @profile
     def run_k_episodes(self, k, phase, update_memory=False, imitation_learning=False, episode=None,
