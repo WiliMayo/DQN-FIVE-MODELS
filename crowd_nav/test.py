@@ -43,7 +43,8 @@ def main():
     parser.add_argument('--no', default=False, action='store_true')
     parser.add_argument('--circle_static', default=True, action='store_true')
     parser.add_argument('--square_static', default=False, action='store_true')
-    parser.add_argument('--video_file', type=str, default=None)
+    parser.add_argument('--video_file', type=str, default=None,
+                        help='folder where --visualize saves the gif, <model_dir>/gifs by default')
     parser.add_argument('--with_costmap', default=False)
     parser.add_argument('--no_query_env', default=False, action='store_true',
                         help="choose actions with the policy's own reward and constant-velocity humans, "
@@ -86,7 +87,7 @@ def main():
     if policy.trainable:
         if args.model_dir is None:
             parser.error('Trainable policy must be specified with a model weights directory')
-        policy.get_model().load_state_dict(torch.load(model_weights))
+        policy.get_model().load_state_dict(torch.load(model_weights, map_location=device))
 
     # configure environment
     env_config = configparser.RawConfigParser()
@@ -128,8 +129,9 @@ def main():
         logging.info('It takes %.2f seconds to finish. Final status is %s', env.global_time, info)
         
         if args.video_file is None:
-            args.video_file = '/home/gabrielga/Gabo/outputs_DQN/formatted_gifs'
-        
+            args.video_file = os.path.join(args.model_dir, 'gifs')
+        os.makedirs(args.video_file, exist_ok=True)
+
         env.render('video', args.video_file, args.model_dir.split('/')[1], args.test_case, info, env.global_time)
 
         
